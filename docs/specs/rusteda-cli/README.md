@@ -4,7 +4,7 @@
 
 **RCLI-REQ-0001** The `rusteda` binary provides generic workspace commands (`init`, `import`, `log`, `show`, `diff`, `revert`, `export`, `completions`) with no tool-specific engine or checker dependencies. It also provides the planning commands of the Ibex recipe's native frontend (`estimate-spef`, `eco-round`, `frontend-profiles`, `frontend-physical`, `frontend-pins`, `frontend-validate`; RCLI-REQ-0026 to RCLI-REQ-0029), which write their reference helpers' files instead of workspace revisions.
 
-**RCLI-REQ-0002** Global options `-w`/`--workspace <DIR>` (required for every subcommand except `completions`), `--format text|json`, `--threads <N>`, `-q`/`--quiet`, `-v`/`--verbose`, `--color auto|always|never`, and `--progress auto|always|never` are accepted before or after the subcommand name; `-V`/`--version` prints `rusteda <version>`.
+**RCLI-REQ-0002** Global options `-w`/`--workspace <DIR>` (required for every subcommand except `completions`), `--format text|json`, `--threads <N>` (`0` = all logical CPUs), `--device auto|cpu|gpu|metal|cuda` (default `auto`, honoring `$RUSTEDA_DEVICE`), `-q`/`--quiet`, `-v`/`--verbose`, `--color auto|always|never`, and `--progress auto|always|never|live|log|off` are accepted before or after the subcommand name; `-V`/`--version` prints `rusteda <version>`.
 
 **RCLI-REQ-0003** Standard input is never read by any `rusteda` command; commands succeed or fail deterministically when spawned with a closed or null standard input stream.
 

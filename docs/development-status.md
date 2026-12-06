@@ -1,8 +1,33 @@
 # Development status
 
-Updated **2026-11-14**. This page describes the source published with the
+Updated **2026-12-06**. This page describes the source published with the
 RustEDA development update. Use the superproject’s exact gitlinks and the
 repository lockfile when reproducing a run.
+
+## Since 2026-11-14 (Unified CLI, Metal Compute & `--device auto`)
+
+- **Apple Silicon Metal backend (`rusteda-compute`, feature `metal`)**: Added a
+  zero-third-party-dependency macOS Objective-C FFI Metal device layer (`metal.rs`)
+  with zero-copy UMA shared buffers, embedded MSL compilation caching, levelized
+  DF64/F32 timing propagation (`timing.metal`), bit-exact priority-cut mapping,
+  and shared EDA/linear-algebra shaders (`linalg.metal`, `eda_kernels.metal`)
+  powering `RustROAD`, `RustRCX`, `RustDRC`, `RustLVS`, `RustSTA`, and `RustSys`.
+- **6-dimensional `--device auto` scheduler (`rusteda-compute::device`)**:
+  Implemented `DeviceChoice` (`auto` default across all 11 RustEDA binaries,
+  reading `$RUSTEDA_DEVICE`), cached `HardwareProfile` probing (wrapped in
+  `catch_unwind` with `libcuda`/`libnvrtc` and Metal command-queue validation),
+  12+ EDA `TaskKind` `WorkloadProfile` descriptors, roofline + occupancy +
+  cold-start + 75% VRAM guardrail + `1.15×` hysteresis selection, and guaranteed
+  CPU fallback under `auto` whenever Metal or CUDA is absent, uncompiled, or fails
+  at runtime.
+- **Unified CLI contract (`rusteda-cli-common`)**: Standardized global
+  `--device <auto|cpu|gpu|metal|cuda>`, `--threads` (`0` = all logical CPUs),
+  `--format <text|json>`, `-q`/`--quiet`, `-v`/`--verbose`, `--progress`
+  (`auto|always|never|live|log|off`), and `--version` across the full suite.
+- **Feature-matrix verification**: `rusteda-compute` passes unit and fallback
+  suites across all four feature combinations (`--no-default-features`,
+  `--features metal`, `--features cuda`, and `--features cuda,metal`) with zero
+  Clippy warnings.
 
 ## Since 2026-11-01
 
