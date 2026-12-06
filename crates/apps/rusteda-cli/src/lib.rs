@@ -71,13 +71,59 @@ pub enum ColorArg {
     Never,
 }
 
-/// Progress mode (`--progress auto|always|never`; RCLI-REQ-0002).
+/// Progress mode (`--progress auto|always|never|live|log|off`; RCLI-REQ-0002).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Default)]
 pub enum ProgressArg {
     #[default]
     Auto,
     Always,
     Never,
+    Live,
+    Log,
+    Off,
+}
+
+/// Accelerator selection (`--device cpu|gpu|auto|metal|cuda`, default `cpu`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Default)]
+pub enum DeviceArg {
+    #[default]
+    Cpu,
+    Gpu,
+    Auto,
+    Metal,
+    Cuda,
+}
+
+impl DeviceArg {
+    /// Resolves an optional CLI `--device` flag against `RUSTEDA_DEVICE` (default: `cpu`).
+    pub fn resolve(cli: Option<Self>) -> Self {
+        if let Some(d) = cli {
+            return d;
+        }
+        match std::env::var("RUSTEDA_DEVICE")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("gpu") => Self::Gpu,
+            Some("auto") => Self::Auto,
+            Some("metal" | "mps") => Self::Metal,
+            Some("cuda") => Self::Cuda,
+            _ => Self::Cpu,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Gpu => "gpu",
+            Self::Auto => "auto",
+            Self::Metal => "metal",
+            Self::Cuda => "cuda",
+        }
+    }
 }
 
 /// Top-level `rusteda` CLI definition (RCLI-REQ-0001, RCLI-REQ-0002).
@@ -87,6 +133,7 @@ pub enum ProgressArg {
     version = env!("CARGO_PKG_VERSION"),
     propagate_version = true,
     about = "RustEDA: workspace and design revision driver",
+    after_help = "Getting started:\n  rusteda flow init-config --design my_chip --pdk ihp-sg13g2 --out design.json\n  rusteda flow run --config design.json --output out --verify native --device auto\n  rusteda -w ws init && rusteda -w ws import --base-rev rev0 --lib cells.lib --netlist top.v",
 )]
 pub struct Cli {
     /// Workspace directory (required for every command except completions).
@@ -98,6 +145,9 @@ pub struct Cli {
     /// Worker threads for parallel operations (0: default).
     #[arg(long = "threads", global = true, default_value_t = 0)]
     pub threads: usize,
+    /// Compute accelerator policy (cpu, gpu, auto, metal, cuda; default: cpu or $RUSTEDA_DEVICE).
+    #[arg(long = "device", global = true, value_enum)]
+    pub device: Option<DeviceArg>,
     /// Suppress note diagnostics on stderr.
     #[arg(short = 'q', long = "quiet", global = true, conflicts_with = "verbose")]
     pub quiet: bool,

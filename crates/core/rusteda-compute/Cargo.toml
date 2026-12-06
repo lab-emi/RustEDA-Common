@@ -12,6 +12,8 @@ repository.workspace = true
 [features]
 # CUDA backend: CUDA C kernels compiled by NVRTC (COMPUTE-REQ-0002).
 cuda = ["dep:cudarc"]
+# Apple Silicon Metal backend: native MSL kernels over UMA shared memory (zero external crates).
+metal = []
 
 [dependencies]
 rusteda-core.workspace = true

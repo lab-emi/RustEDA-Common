@@ -18,6 +18,10 @@
 #[cfg(feature = "cuda")]
 pub mod cuda;
 pub mod cut;
+pub mod device;
+pub mod linalg;
+#[cfg(feature = "metal")]
+pub mod metal;
 pub mod rc;
 pub mod timing;
 
@@ -33,19 +37,27 @@ pub enum BackendKind {
     Cpu,
     /// NVIDIA GPUs: CUDA C kernels compiled by NVRTC (feature `cuda`).
     Cuda,
+    /// Apple Silicon GPUs: native Metal Shading Language kernels over UMA (feature `metal`).
+    Metal,
     /// The first compiled GPU backend whose device passes the per-process self-test.
     Gpu,
 }
 
 impl BackendKind {
     /// Every kind, in the order of their names in user-facing lists.
-    pub const ALL: [BackendKind; 3] = [BackendKind::Cpu, BackendKind::Cuda, BackendKind::Gpu];
+    pub const ALL: [BackendKind; 4] = [
+        BackendKind::Cpu,
+        BackendKind::Cuda,
+        BackendKind::Metal,
+        BackendKind::Gpu,
+    ];
 
-    /// The name of the kind: `cpu`, `cuda` or `gpu`.
+    /// The name of the kind: `cpu`, `cuda`, `metal` or `gpu`.
     pub fn name(self) -> &'static str {
         match self {
             BackendKind::Cpu => "cpu",
             BackendKind::Cuda => "cuda",
+            BackendKind::Metal => "metal",
             BackendKind::Gpu => "gpu",
         }
     }
@@ -161,14 +173,14 @@ impl ComputeError {
             _ => Diag::error(self.diag_code(), self.to_string()),
         };
         match self {
-            ComputeError::NotCompiled(_) => {
-                d.with_help("build with the Cargo feature `cuda`, or choose the backend `cpu`")
-            }
-            ComputeError::Unavailable(_) => d.with_help(
-                "a GPU backend needs an NVIDIA GPU, its driver and the NVRTC library; or choose \
-                 the backend `cpu`",
+            ComputeError::NotCompiled(_) => d.with_help(
+                "build with the Cargo feature `metal` or `cuda`, or choose `--device cpu`",
             ),
-            ComputeError::TooLarge(_) => d.with_help("choose the backend `cpu`"),
+            ComputeError::Unavailable(_) => d.with_help(
+                "a GPU backend needs a supported Apple Silicon Metal GPU or NVIDIA CUDA GPU; \
+                 or choose `--device auto` / `--device cpu`",
+            ),
+            ComputeError::TooLarge(_) => d.with_help("choose `--device cpu`"),
             _ => d,
         }
     }
@@ -208,15 +220,26 @@ impl From<GpuError> for ComputeError {
 pub enum GpuRuntime {
     /// CUDA C kernels compiled by NVRTC (feature `cuda`, COMPUTE-REQ-0002).
     Cuda,
+    /// Apple Silicon Metal kernels over UMA shared memory (feature `metal`).
+    Metal,
 }
 
 impl GpuRuntime {
     /// Every runtime, in the order automatic selection tries them.
-    pub const ALL: [GpuRuntime; 1] = [GpuRuntime::Cuda];
+    pub const ALL: [GpuRuntime; 2] = [GpuRuntime::Cuda, GpuRuntime::Metal];
 
     pub fn name(self) -> &'static str {
         match self {
             GpuRuntime::Cuda => "cuda",
+            GpuRuntime::Metal => "metal",
+        }
+    }
+
+    /// Concrete [`BackendKind`] corresponding to this runtime.
+    pub fn as_backend_kind(self) -> BackendKind {
+        match self {
+            GpuRuntime::Cuda => BackendKind::Cuda,
+            GpuRuntime::Metal => BackendKind::Metal,
         }
     }
 
@@ -224,6 +247,7 @@ impl GpuRuntime {
     pub fn compiled(self) -> bool {
         match self {
             GpuRuntime::Cuda => cfg!(feature = "cuda"),
+            GpuRuntime::Metal => cfg!(all(feature = "metal", target_os = "macos")),
         }
     }
 }
@@ -251,6 +275,13 @@ pub trait GpuTask {
             "this task has no implementation for the cuda runtime".into(),
         ))
     }
+    /// The Metal implementation for the `metal` runtime.
+    #[cfg(feature = "metal")]
+    fn run_metal(&self, _dev: &metal::MetalDevice) -> Result<Self::Output, GpuError> {
+        Err(GpuError(
+            "this task has no implementation for the metal runtime".into(),
+        ))
+    }
 }
 
 /// Runs `task` on runtime `want`, or with `None` on the first compiled runtime (in
@@ -276,7 +307,7 @@ pub fn dispatch<T: GpuTask>(
     };
     if candidates.is_empty() {
         return Err(GpuError(
-            "this build has no GPU runtime (enable the `cuda` feature)".into(),
+            "this build has no GPU runtime (enable the `metal` or `cuda` feature)".into(),
         ));
     }
     let mut failures = Vec::new();
@@ -309,6 +340,8 @@ fn run_on<T: GpuTask>(rt: GpuRuntime, task: &T) -> Result<T::Output, GpuError> {
     let out = catch_unwind(AssertUnwindSafe(|| match rt {
         #[cfg(feature = "cuda")]
         GpuRuntime::Cuda => task.run_cuda(cuda::device()?),
+        #[cfg(feature = "metal")]
+        GpuRuntime::Metal => task.run_metal(metal::device()?),
         #[allow(unreachable_patterns)]
         _ => {
             // In a build without a GPU runtime this is the only arm and `task` is otherwise unused.
@@ -343,6 +376,10 @@ impl GpuTask for SelfTest {
     fn run_cuda(&self, dev: &cuda::Device) -> Result<(), GpuError> {
         cuda::self_test(dev)
     }
+    #[cfg(feature = "metal")]
+    fn run_metal(&self, dev: &metal::MetalDevice) -> Result<(), GpuError> {
+        metal::self_test(dev)
+    }
 }
 
 #[cfg(test)]
@@ -367,7 +404,7 @@ mod tests {
             assert_eq!(
                 dispatch(None, &SelfTest).map(|_| ()),
                 Err(GpuError(
-                    "this build has no GPU runtime (enable the `cuda` feature)".into()
+                    "this build has no GPU runtime (enable the `metal` or `cuda` feature)".into()
                 ))
             );
         }
@@ -394,10 +431,10 @@ mod tests {
         }
         assert_eq!(
             BackendKind::ALL.map(BackendKind::name),
-            ["cpu", "cuda", "gpu"]
+            ["cpu", "cuda", "metal", "gpu"]
         );
         assert_eq!(Precision::ALL.map(Precision::name), ["f64", "f32"]);
-        assert_eq!(BackendKind::parse("metal"), None);
+        assert_eq!(BackendKind::parse("opencl"), None);
         assert_eq!(Precision::parse("f16"), None);
     }
 

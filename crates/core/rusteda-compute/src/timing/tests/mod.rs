@@ -10,6 +10,8 @@ mod cpu;
 #[cfg(feature = "cuda")]
 mod gpu;
 mod known;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+mod metal;
 pub(crate) mod naive;
 mod prepared;
 pub(crate) mod random;

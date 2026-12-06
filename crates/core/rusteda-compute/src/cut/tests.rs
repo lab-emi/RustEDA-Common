@@ -496,10 +496,38 @@ fn missing_backend_is_an_error() {
             backend(BackendKind::Cuda),
             Err(ComputeError::NotCompiled("cuda"))
         ));
+    }
+    if !GpuRuntime::Metal.compiled() {
+        assert!(matches!(
+            backend(BackendKind::Metal),
+            Err(ComputeError::NotCompiled("metal"))
+        ));
+    }
+    if !GpuRuntime::ALL.iter().any(|r| r.compiled()) {
         assert!(matches!(
             backend(BackendKind::Gpu),
             Err(ComputeError::Unavailable(_))
         ));
+    }
+}
+
+// COMPUTE-REQ-0104: the Apple Silicon Metal backend returns the exact CPU words for every pass.
+#[cfg(all(feature = "metal", target_os = "macos"))]
+#[test]
+fn metal_equals_cpu_on_random_problems() {
+    let metal = backend(BackendKind::Metal).unwrap_or_else(|e| panic!("{e}"));
+    let gpu = backend(BackendKind::Gpu).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(metal.name(), "metal");
+    assert_eq!(gpu.name(), "metal");
+    let cpu = backend(BackendKind::Cpu).expect("cpu");
+    for &(seed, inputs, ands, c, k) in &CASES {
+        for rep in 0..3u64 {
+            let s = seed * 100 + rep;
+            let o = random_problem(s, inputs, ands, c, k);
+            let a = run_all(cpu, &o, s, 5);
+            let b = run_all(metal, &o, s, 5);
+            same(&a, &b).unwrap_or_else(|e| panic!("metal seed {s} C {c} k {k}: {e}"));
+        }
     }
 }
 

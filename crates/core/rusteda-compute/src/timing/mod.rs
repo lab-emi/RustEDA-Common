@@ -17,6 +17,8 @@ mod cpu;
 #[cfg(feature = "cuda")]
 mod cuda;
 pub mod lut;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+mod metal;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -262,30 +264,79 @@ pub fn timing_backend(
                 "the cpu backend computes in f64 only".into(),
             )),
         },
-        BackendKind::Cuda | BackendKind::Gpu => gpu_backend(kind, precision),
+        BackendKind::Cuda | BackendKind::Metal | BackendKind::Gpu => gpu_backend(kind, precision),
     }
 }
 
-#[cfg(feature = "cuda")]
 fn gpu_backend(
     kind: BackendKind,
     precision: Precision,
 ) -> Result<&'static dyn TimingPropagationBackend, ComputeError> {
-    crate::prepare(crate::GpuRuntime::Cuda).map_err(|e| {
-        ComputeError::Unavailable(match kind {
-            BackendKind::Gpu => format!("no GPU backend passes its self-test (cuda: {e})"),
-            _ => e.0,
-        })
-    })?;
-    Ok(cuda::backend(precision))
-}
-
-#[cfg(not(feature = "cuda"))]
-fn gpu_backend(
-    kind: BackendKind,
-    _precision: Precision,
-) -> Result<&'static dyn TimingPropagationBackend, ComputeError> {
-    Err(ComputeError::NotCompiled(kind.name()))
+    use crate::GpuRuntime;
+    match kind {
+        BackendKind::Cuda => {
+            if !GpuRuntime::Cuda.compiled() {
+                return Err(ComputeError::NotCompiled("cuda"));
+            }
+            crate::prepare(GpuRuntime::Cuda).map_err(|e| ComputeError::Unavailable(e.0))?;
+            #[cfg(feature = "cuda")]
+            {
+                return Ok(cuda::backend(precision));
+            }
+            #[cfg(not(feature = "cuda"))]
+            {
+                let _ = precision;
+                Err(ComputeError::NotCompiled("cuda"))
+            }
+        }
+        BackendKind::Metal => {
+            if !GpuRuntime::Metal.compiled() {
+                return Err(ComputeError::NotCompiled("metal"));
+            }
+            crate::prepare(GpuRuntime::Metal).map_err(|e| ComputeError::Unavailable(e.0))?;
+            #[cfg(all(feature = "metal", target_os = "macos"))]
+            {
+                Ok(metal::backend(precision))
+            }
+            #[cfg(not(all(feature = "metal", target_os = "macos")))]
+            {
+                let _ = precision;
+                Err(ComputeError::Unavailable(
+                    "metal runtime is only available on macOS Apple Silicon".into(),
+                ))
+            }
+        }
+        BackendKind::Gpu => {
+            let compiled: Vec<GpuRuntime> = GpuRuntime::ALL
+                .into_iter()
+                .filter(|r| r.compiled())
+                .collect();
+            if compiled.is_empty() {
+                return Err(ComputeError::NotCompiled("gpu"));
+            }
+            let mut failures = Vec::new();
+            for rt in compiled {
+                match crate::prepare(rt) {
+                    Ok(()) => match rt {
+                        #[cfg(feature = "cuda")]
+                        GpuRuntime::Cuda => return Ok(cuda::backend(precision)),
+                        #[cfg(all(feature = "metal", target_os = "macos"))]
+                        GpuRuntime::Metal => return Ok(metal::backend(precision)),
+                        #[allow(unreachable_patterns)]
+                        _ => {
+                            failures.push(format!("{}: not available on this platform", rt.name()))
+                        }
+                    },
+                    Err(e) => failures.push(format!("{}: {}", rt.name(), e.0)),
+                }
+            }
+            Err(ComputeError::Unavailable(format!(
+                "no GPU backend passes its self-test ({})",
+                failures.join("; ")
+            )))
+        }
+        BackendKind::Cpu => unreachable!(),
+    }
 }
 
 /// Selects the backend and compiles its kernels for `precision` (COMPUTE-REQ-0029), so that an
@@ -295,6 +346,10 @@ pub fn prewarm(kind: BackendKind, precision: Precision) -> Result<(), ComputeErr
     #[cfg(feature = "cuda")]
     if b.kind() == BackendKind::Cuda {
         cuda::compile(precision)?;
+    }
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    if b.kind() == BackendKind::Metal {
+        metal::compile(precision)?;
     }
     let _ = b;
     Ok(())

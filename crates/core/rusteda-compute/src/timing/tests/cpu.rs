@@ -381,17 +381,35 @@ fn backend_selection() {
         Err(ComputeError::Unavailable(_))
     ));
     if !cfg!(feature = "cuda") {
-        for k in [BackendKind::Cuda, BackendKind::Gpu] {
-            for p in Precision::ALL {
-                assert_eq!(
-                    timing_backend(k, p).map(|b| b.kind()),
-                    Err(ComputeError::NotCompiled(k.name()))
-                );
-                assert_eq!(
-                    crate::timing::prewarm(k, p),
-                    Err(ComputeError::NotCompiled(k.name()))
-                );
-            }
+        for p in Precision::ALL {
+            assert_eq!(
+                timing_backend(BackendKind::Cuda, p).map(|b| b.kind()),
+                Err(ComputeError::NotCompiled("cuda"))
+            );
+            assert_eq!(
+                crate::timing::prewarm(BackendKind::Cuda, p),
+                Err(ComputeError::NotCompiled("cuda"))
+            );
+        }
+    }
+    if !cfg!(all(feature = "metal", target_os = "macos")) {
+        for p in Precision::ALL {
+            assert_eq!(
+                timing_backend(BackendKind::Metal, p).map(|b| b.kind()),
+                Err(ComputeError::NotCompiled("metal"))
+            );
+        }
+    }
+    if !cfg!(feature = "cuda") && !cfg!(all(feature = "metal", target_os = "macos")) {
+        for p in Precision::ALL {
+            assert_eq!(
+                timing_backend(BackendKind::Gpu, p).map(|b| b.kind()),
+                Err(ComputeError::NotCompiled("gpu"))
+            );
+            assert_eq!(
+                crate::timing::prewarm(BackendKind::Gpu, p),
+                Err(ComputeError::NotCompiled("gpu"))
+            );
         }
     }
     assert_eq!(

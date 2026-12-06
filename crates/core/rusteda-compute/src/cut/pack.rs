@@ -20,7 +20,7 @@ use super::{Choice, CutPassProblem, CutRow, Imp, PassCosts, Rank};
 use crate::ComputeError;
 
 /// Threads per block of the cut kernel.
-#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "cuda", feature = "metal")), allow(dead_code))]
 pub(super) const BLOCK: u32 = 128;
 /// Words per cut row.
 pub(super) const CW: usize = 11;
@@ -43,7 +43,7 @@ pub(super) fn unbias(x: u32) -> i32 {
 
 /// Everything a backend needs, packed once per session.
 #[derive(Debug)]
-#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "cuda", feature = "metal")), allow(dead_code))]
 pub(super) struct Packed {
     pub n: usize,
     pub n32: u32,

@@ -17,6 +17,8 @@
 mod cpu;
 #[cfg(feature = "cuda")]
 mod cuda;
+#[cfg(all(feature = "metal", target_os = "macos"))]
+mod metal;
 mod pack;
 #[cfg(test)]
 mod tests;
@@ -234,6 +236,14 @@ pub fn backend(kind: BackendKind) -> Result<&'static dyn CutPassBackend, Compute
                 .map_err(|e| ComputeError::Unavailable(format!("cuda: {}", e.0)))?;
             gpu_backend(GpuRuntime::Cuda)
         }
+        BackendKind::Metal => {
+            if !GpuRuntime::Metal.compiled() {
+                return Err(ComputeError::NotCompiled("metal"));
+            }
+            crate::prepare(GpuRuntime::Metal)
+                .map_err(|e| ComputeError::Unavailable(format!("metal: {}", e.0)))?;
+            gpu_backend(GpuRuntime::Metal)
+        }
         BackendKind::Gpu => {
             let compiled: Vec<GpuRuntime> = GpuRuntime::ALL
                 .into_iter()
@@ -241,7 +251,7 @@ pub fn backend(kind: BackendKind) -> Result<&'static dyn CutPassBackend, Compute
                 .collect();
             if compiled.is_empty() {
                 return Err(ComputeError::Unavailable(
-                    "this build has no GPU backend; enable the `cuda` feature".into(),
+                    "this build has no GPU backend; enable the `metal` or `cuda` feature".into(),
                 ));
             }
             let mut failures = Vec::new();
@@ -260,6 +270,8 @@ fn gpu_backend(rt: GpuRuntime) -> Result<&'static dyn CutPassBackend, ComputeErr
     match rt {
         #[cfg(feature = "cuda")]
         GpuRuntime::Cuda => Ok(&cuda::CUDA),
+        #[cfg(all(feature = "metal", target_os = "macos"))]
+        GpuRuntime::Metal => Ok(&metal::METAL),
         #[allow(unreachable_patterns)]
         _ => Err(ComputeError::NotCompiled(rt.name())),
     }
