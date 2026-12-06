@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 RustEDA contributors
 
-//! Task- and hardware-aware accelerator selection (`--device cpu|gpu|auto|metal|cuda`).
+//! Task- and hardware-aware accelerator selection (`--device auto|cpu|gpu|metal|cuda`).
 //!
-//! Every RustEDA CLI defaults to `cpu` for determinism and zero startup overhead. When the user
-//! requests `--device auto`, [`select_device`] combines a cached one-time [`HardwareProfile`]
-//! (CPU core/SIMD throughput, GPU architecture, UMA vs discrete PCIe cost, native FP64 support,
-//! memory budget, warm/cold startup state) with a per-task [`WorkloadProfile`] (parallelism per
-//! synchronization barrier, arithmetic/memory intensity, precision class, iteration count) using
-//! a roofline + occupancy + hysteresis cost model.
+//! Every RustEDA CLI defaults to `auto`, using [`select_device`] to combine a cached one-time
+//! [`HardwareProfile`] (CPU core/SIMD throughput, GPU architecture, UMA vs discrete PCIe cost,
+//! native FP64 support, memory budget, warm/cold startup state) with a per-task
+//! [`WorkloadProfile`] (parallelism per synchronization barrier, arithmetic/memory intensity,
+//! precision class, iteration count) using a roofline + occupancy + hysteresis cost model.
+//! When neither Apple Metal nor NVIDIA CUDA is available (missing hardware, driver, NVRTC, or
+//! compile-time feature), `auto` always falls back cleanly to pure-Rust CPU execution.
 
 use std::fmt;
 use std::str::FromStr;
@@ -22,13 +23,14 @@ pub const DEVICE_ENV_VAR: &str = "RUSTEDA_DEVICE";
 /// User-facing `--device` accelerator selection shared across every RustEDA CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DeviceChoice {
-    /// Pure-Rust CPU execution (default across the entire RustEDA suite).
+    /// Intelligently choose CPU or GPU based on task workload profile and host hardware
+    /// (default across the entire RustEDA suite; always falls back to CPU if no GPU is usable).
     #[default]
+    Auto,
+    /// Pure-Rust CPU execution.
     Cpu,
     /// Require GPU acceleration (first compiled and healthy GPU runtime: Metal or CUDA).
     Gpu,
-    /// Intelligently choose CPU or GPU based on task workload profile and host hardware.
-    Auto,
     /// Require Apple Silicon Metal GPU execution.
     Metal,
     /// Require NVIDIA CUDA GPU execution.
@@ -38,12 +40,17 @@ pub enum DeviceChoice {
 impl DeviceChoice {
     /// Every accepted `--device` value in canonical display order.
     pub const ALL: [DeviceChoice; 5] = [
+        DeviceChoice::Auto,
         DeviceChoice::Cpu,
         DeviceChoice::Gpu,
-        DeviceChoice::Auto,
         DeviceChoice::Metal,
         DeviceChoice::Cuda,
     ];
+
+    /// True when the caller allows automatic fallback to CPU if GPU init/execution fails.
+    pub const fn allows_cpu_fallback(self) -> bool {
+        matches!(self, DeviceChoice::Auto)
+    }
 
     /// Canonical lowercase name.
     pub const fn name(self) -> &'static str {
@@ -68,15 +75,15 @@ impl DeviceChoice {
         }
     }
 
-    /// Reads [`DEVICE_ENV_VAR`] if set and valid, otherwise returns [`DeviceChoice::Cpu`].
+    /// Reads [`DEVICE_ENV_VAR`] if set and valid, otherwise returns [`DeviceChoice::Auto`].
     pub fn from_env_or_default() -> DeviceChoice {
         std::env::var(DEVICE_ENV_VAR)
             .ok()
             .and_then(|v| DeviceChoice::parse(&v))
-            .unwrap_or(DeviceChoice::Cpu)
+            .unwrap_or(DeviceChoice::Auto)
     }
 
-    /// Resolves an optional explicit CLI flag against [`DEVICE_ENV_VAR`] and the `cpu` default.
+    /// Resolves an optional explicit CLI flag against [`DEVICE_ENV_VAR`] and the `auto` default.
     pub fn resolve_cli(explicit: Option<DeviceChoice>) -> DeviceChoice {
         explicit.unwrap_or_else(DeviceChoice::from_env_or_default)
     }
@@ -317,7 +324,7 @@ impl HardwareProfile {
 
 fn probe_gpu() -> Option<GpuHardware> {
     #[cfg(all(feature = "metal", target_os = "macos"))]
-    if let Some(info) = crate::metal::probe_info() {
+    if let Ok(Some(info)) = std::panic::catch_unwind(crate::metal::probe_info) {
         let name_lower = info.name.to_ascii_lowercase();
         let software_rasterizer =
             name_lower.contains("software") || name_lower.contains("llvmpipe");
@@ -352,7 +359,7 @@ fn probe_gpu() -> Option<GpuHardware> {
     }
 
     #[cfg(feature = "cuda")]
-    if let Ok(dev) = crate::cuda::device() {
+    if let Ok(Ok(dev)) = std::panic::catch_unwind(crate::cuda::device) {
         let name = dev.describe();
         let (_, total_mem) = dev.mem_info().unwrap_or((0, 8usize << 30));
         let lower = name.to_ascii_lowercase();
@@ -1002,9 +1009,130 @@ mod tests {
             assert_eq!(DeviceChoice::parse(choice.name()), Some(choice));
             assert_eq!(choice.to_string(), choice.name());
         }
-        assert_eq!(DeviceChoice::default(), DeviceChoice::Cpu);
+        assert_eq!(DeviceChoice::default(), DeviceChoice::Auto);
+        assert!(DeviceChoice::Auto.allows_cpu_fallback());
+        assert!(!DeviceChoice::Gpu.allows_cpu_fallback());
         assert_eq!(DeviceChoice::parse("AUTO"), Some(DeviceChoice::Auto));
         assert_eq!(DeviceChoice::parse("bogus"), None);
+    }
+
+    #[test]
+    fn auto_always_falls_back_to_cpu_when_neither_metal_nor_cuda_available() {
+        let cpu_only = HardwareProfile {
+            cpu_arch: CpuArch::X86Avx2,
+            logical_cores: 8,
+            cpu_1t_fp32_gflops: 75.0,
+            cpu_1t_fp64_gflops: 38.0,
+            cpu_1t_int32_gops: 65.0,
+            cpu_mem_bw_gbps: 65.0,
+            gpu: None,
+        };
+        let workloads = [
+            WorkloadProfile::serial_or_io(0),
+            WorkloadProfile::cut_mapping(200_000, 12, 16, 6, 128 << 20, 0, true),
+            WorkloadProfile::timing_propagation(
+                500_000,
+                16,
+                4,
+                8,
+                PrecisionClass::F64DoubleFloat,
+                64 << 20,
+                0,
+                true,
+            ),
+            WorkloadProfile::fd3d_solve(262_144, 16, 400, 0, true),
+            WorkloadProfile::bem3d_solve(2_048, 16, 40, 0, true),
+            WorkloadProfile::ir_drop_pcg(250_000, 1_000_000, 500, 0, true),
+            WorkloadProfile::electrostatic_place(100_000, 400_000, 300, 0, true),
+            WorkloadProfile::spice_batch_dc(131_072, 34, 32, 0, true),
+            WorkloadProfile::spice_dense_gemm(4096, 4096, 4096, 0, true),
+            WorkloadProfile {
+                task: TaskKind::DrcDensity,
+                elements: 200_000,
+                parallel_width: 200_000,
+                sync_barriers: 1,
+                ops_per_elem_barrier: 64.0,
+                bytes_per_elem_barrier: 64.0,
+                transfer_bytes: 16 << 20,
+                working_set_bytes: 32 << 20,
+                precision: PrecisionClass::Int32,
+                gpu_kernel_available: true,
+                cpu_threads: 0,
+                gpu_warm: false,
+            },
+            WorkloadProfile {
+                task: TaskKind::LvsWl1,
+                elements: 100_000,
+                parallel_width: 100_000,
+                sync_barriers: 12,
+                ops_per_elem_barrier: 32.0,
+                bytes_per_elem_barrier: 64.0,
+                transfer_bytes: 16 << 20,
+                working_set_bytes: 32 << 20,
+                precision: PrecisionClass::Int32,
+                gpu_kernel_available: true,
+                cpu_threads: 0,
+                gpu_warm: false,
+            },
+            WorkloadProfile {
+                task: TaskKind::LayoutRender,
+                elements: 1920 * 1080,
+                parallel_width: 1920 * 1080,
+                sync_barriers: 30,
+                ops_per_elem_barrier: 16.0,
+                bytes_per_elem_barrier: 16.0,
+                transfer_bytes: 8 << 20,
+                working_set_bytes: 64 << 20,
+                precision: PrecisionClass::F32,
+                gpu_kernel_available: true,
+                cpu_threads: 0,
+                gpu_warm: false,
+            },
+            WorkloadProfile {
+                task: TaskKind::SimLevelEval,
+                elements: 100_000,
+                parallel_width: 100_000,
+                sync_barriers: 100,
+                ops_per_elem_barrier: 8.0,
+                bytes_per_elem_barrier: 16.0,
+                transfer_bytes: 4 << 20,
+                working_set_bytes: 16 << 20,
+                precision: PrecisionClass::Int32,
+                gpu_kernel_available: true,
+                cpu_threads: 0,
+                gpu_warm: false,
+            },
+        ];
+        for wl in &workloads {
+            let d = select_device_with_profile(DeviceChoice::Auto, wl, &cpu_only)
+                .expect("auto must never error when no GPU is available");
+            assert_eq!(d.selected, BackendKind::Cpu, "task={:?}", wl.task);
+            assert!(
+                d.reason == "no_hardware_gpu" || d.reason == "command_has_no_gpu_kernel",
+                "unexpected reason {} for {:?}",
+                d.reason,
+                wl.task
+            );
+            // Live host probe must also never error under DeviceChoice::Auto regardless of
+            // whether Metal/CUDA features or drivers are present.
+            let live = select_device(DeviceChoice::Auto, wl)
+                .expect("live select_device(Auto) must never fail");
+            if HardwareProfile::detect().gpu.is_none() {
+                assert_eq!(live.selected, BackendKind::Cpu);
+            }
+        }
+
+        // Software rasterizer GPU is also disqualified cleanly under auto.
+        let mut sw_hw = mock_apple_m6();
+        sw_hw.gpu.as_mut().unwrap().software_rasterizer = true;
+        let d_sw = select_device_with_profile(
+            DeviceChoice::Auto,
+            &WorkloadProfile::fd3d_solve(262_144, 16, 400, 0, true),
+            &sw_hw,
+        )
+        .unwrap();
+        assert_eq!(d_sw.selected, BackendKind::Cpu);
+        assert_eq!(d_sw.reason, "software_gpu_disqualified");
     }
 
     #[test]

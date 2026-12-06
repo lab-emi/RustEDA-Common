@@ -25,7 +25,7 @@ b11036b76ea001c3c3510e54e4e603e329efcd06d8b89bfec29bcf7cf29eb52f  crates/apps/ru
 d4b9920a5f32601f4c89c34f6fba20194df2282bad5379f081a1fc8e4933ca1a  crates/apps/rusteda-cli/src/import_sdc.rs
 1f36e431d1f409edd3a19bcd181c1edb94c83f82a5000d87da10eb35e8189ec2  crates/apps/rusteda-cli/src/import_spef.rs
 aadc389f6f4d5fb6d4079e24219849f3f921d558048924a010026dc7480f6042  crates/apps/rusteda-cli/src/init.rs
-2aea13b75dad6fb963f78b7aca16f1ba26138f6c4ccf9337a9b0a8c2c5945e33  crates/apps/rusteda-cli/src/lib.rs
+9f688d0f90dd760d9169a58f53b8a69445a1cc38e66ddf517d0befaf4c864208  crates/apps/rusteda-cli/src/lib.rs
 6eeebde00bb9649fa5328ba95a1947360c3aab13739b09724548a953c51b0bc0  crates/apps/rusteda-cli/src/main.rs
 029115bf32b80519341a6d86c0d3c0480152eb85f5357cd0c1814bed68585eca  crates/apps/rusteda-cli/src/query.rs
 3c9fb8ef9a52ac80e5047b9c0fdd7b1478a584967c570e07f6b8ca2375b86545  crates/apps/rusteda-cli/src/revert.rs
@@ -160,7 +160,7 @@ cfa2c2ec5b7e22ccaab416627c5d8aa3e6fcf42f0328add053301bb8ec88e6f2  crates/core/ru
 cbfbb1e81c3d1289dc95fd901ede5d085ceeb33746f10c2e9d9442a8c7e5523c  crates/core/rusteda-compute/src/cut/mod.rs
 100fe5e653c45d73ec0e0dca98c23e1328bdfa652c33a086fa217992513e103f  crates/core/rusteda-compute/src/cut/pack.rs
 5b43d8c78288dc0bbce28e3ac024c5abf5e58c7e5985798b1df04fcc6a0eb3c0  crates/core/rusteda-compute/src/cut/tests.rs
-69c3a6c89919d92e18a1c4ef72a448d82b14b03b2587408a06a2c4295151da11  crates/core/rusteda-compute/src/device.rs
+3c0989a3dd8cb943a9065d6795b1e11639fe64b3db2f39970e02d8b5e7c48994  crates/core/rusteda-compute/src/device.rs
 839a216a21a3a38f036e759fcb523961537e06c3a497fadc30ef991e167f6652  crates/core/rusteda-compute/src/lib.rs
 6b815fa493418e1492e1e8b627a02d3dcc0fb11aec6840e963ac126755b1baef  crates/core/rusteda-compute/src/linalg/eda_kernels.metal
 1a79193d0fd1ca7ec489ce85f9f06fb56888fbe2736b9c7d11ed11b0417b1ec7  crates/core/rusteda-compute/src/linalg/eda_kernels.rs
