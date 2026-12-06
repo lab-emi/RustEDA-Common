@@ -354,7 +354,7 @@ fn probe_gpu() -> Option<GpuHardware> {
     #[cfg(feature = "cuda")]
     if let Ok(dev) = crate::cuda::device() {
         let name = dev.describe();
-        let (_, total_mem) = dev.mem_info().unwrap_or((0, 8u64 << 30));
+        let (_, total_mem) = dev.mem_info().unwrap_or((0, 8usize << 30));
         let lower = name.to_ascii_lowercase();
         let datacenter = lower.contains("a100")
             || lower.contains("h100")
@@ -370,7 +370,7 @@ fn probe_gpu() -> Option<GpuHardware> {
             unified_memory: false,
             software_rasterizer: false,
             has_native_fp64: true,
-            recommended_working_set_bytes: total_mem,
+            recommended_working_set_bytes: total_mem as u64,
             fp32_gflops: fp32,
             fp64_gflops: fp64,
             df64_gflops: fp32 * 0.12,

@@ -281,7 +281,7 @@ fn gpu_backend(
             crate::prepare(GpuRuntime::Cuda).map_err(|e| ComputeError::Unavailable(e.0))?;
             #[cfg(feature = "cuda")]
             {
-                return Ok(cuda::backend(precision));
+                Ok(cuda::backend(precision))
             }
             #[cfg(not(feature = "cuda"))]
             {
