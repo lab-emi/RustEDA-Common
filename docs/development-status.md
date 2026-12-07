@@ -1,7 +1,7 @@
 # Development status
 
-Updated **2026-12-06**. This page describes the source published with the
-RustEDA development update. Use the superproject’s exact gitlinks and the
+Updated **2026-12-07**. This page describes the source published with the
+RustEDA Apple M6 same-host release. Use the superproject’s exact gitlinks and the
 repository lockfile when reproducing a run.
 
 ## Since 2026-11-14 (Unified CLI, Metal Compute & `--device auto`)
@@ -52,8 +52,8 @@ The foundation now carries what the Ibex host campaigns of 2026-11-05 and
   the helpers on a small run.
 - **Toolchain.** Rust 1.100.0; fixed-size records are read with `as_chunks`.
 
-[Ibex host campaign 2026-11-13](https://lab-emi.github.io/RustEDA/benchmarks/#ibex-host-campaign-2026-11-13) ·
-[PULPissimo benchmark scope](https://lab-emi.github.io/RustEDA/benchmarks/pulpissimo/) (synthesis-only; no Common-specific claim)
+[Apple M6 Same-Host Multi-Design Benchmarks](https://lab-emi.github.io/RustEDA/benchmarks/multi-design/) ·
+[Whole-Flow Benchmark Summary & GPU Audit](https://lab-emi.github.io/RustEDA/benchmarks/)
 
 ## Shared foundation and IHP interfaces
 
